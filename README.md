@@ -9,12 +9,14 @@ The plugin generates a JA4H fingerprint in the form:
 `JA4H_a_JA4H_b_JA4H_c_JA4H_d`
 
 Where:
-- `JA4H_a` is built from method, HTTP version, cookie presence, referer presence, header count, and the first 4 normalized characters of the primary `Accept-Language`
-- `JA4H_b` is the truncated SHA256 hash of request header names in request order
-- `JA4H_c` is the truncated SHA256 hash of sorted cookie names
+- `JA4H_a` is built from method, HTTP version, cookie presence, referer presence, header count, and the first four normalized characters (right-padded with zeros) of the primary `Accept-Language`
+- `JA4H_b` is the truncated SHA256 hash of original request header names in request order, preserving case
+- `JA4H_c` is the truncated SHA256 hash of sorted case-sensitive cookie names
 - `JA4H_d` is the truncated SHA256 hash of sorted cookie name/value pairs
 
 ## Important Nuances
+
+Fingerprint values change from 0.3.0. Counts use two digits, language uses the primary tag, and original header and cookie spelling is preserved. Raw output uses `JA4H_a_headerNames_cookieNames_cookiePairs`. Rebuild stored baselines before relying on matches.
 
 - `JA4H_b` is derived from `ngx.req.raw_header(true)` when available, not from iterating `kong.request.get_headers()` with `pairs()`. This is intentional: Lua table iteration does not preserve request header order, while JA4H expects header names in the order they appeared on the wire.
 - The plugin parses raw request headers in a single ordered pass when OpenResty exposes them. This is the preferred path in Kong/OpenResty.

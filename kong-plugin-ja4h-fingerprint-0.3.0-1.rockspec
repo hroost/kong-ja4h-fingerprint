@@ -18,6 +18,7 @@ dependencies = {
 build = {
   type = "builtin",
   modules = {
+    ["kong.plugins.ja4h-fingerprint.fingerprint"] = "kong/plugins/ja4h-fingerprint/fingerprint.lua",
     ["kong.plugins.ja4h-fingerprint.handler"] = "kong/plugins/ja4h-fingerprint/handler.lua",
     ["kong.plugins.ja4h-fingerprint.schema"] = "kong/plugins/ja4h-fingerprint/schema.lua",
   }

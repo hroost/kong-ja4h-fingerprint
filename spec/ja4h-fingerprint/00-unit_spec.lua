@@ -1,32 +1,5 @@
 local PLUGIN_NAME = "ja4h-fingerprint"
 
-package.loaded["resty.sha256"] = {
-  new = function()
-    local state = ""
-    return {
-      reset = function()
-        state = ""
-      end,
-      update = function(_, value)
-        state = value
-      end,
-      final = function()
-        return state
-      end,
-    }
-  end,
-}
-
-package.loaded["resty.string"] = {
-  to_hex = function(value)
-    local hex = {}
-    for i = 1, #value do
-      hex[#hex + 1] = string.format("%02x", string.byte(value, i))
-    end
-    return table.concat(hex)
-  end,
-}
-
 _G.test_service_headers = {}
 _G.test_response_headers = {}
 _G.test_headers = {}
@@ -217,6 +190,33 @@ describe(PLUGIN_NAME .. ": unit tests", function()
     reset_state()
   end)
 
+  it("matches the complete mixed-case HTTP/1.1 fixture", function()
+    _G.test_raw_headers = "Host: example.com\r\nUser-Agent: Test\r\nAccept-Language: da,en;q=0.8\r\nCookie: SID=Demo\r\n"
+    handler:access(base_config({ include_raw = true }))
+    assert.equals("ge11cn03da00_ea59799162d6_1ff3d5d384d8_d1896c81fadb",
+      _G.test_service_headers["X-JA4H-Fingerprint"])
+    assert.equals("ge11cn03da00_Host,User-Agent,Accept-Language_SID_SID=Demo",
+      _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+  end)
+
+  it("caps only the count and retains every header in the hash input", function()
+    for _, n in ipairs({ 0, 1, 9, 10, 99, 100 }) do
+      reset_state()
+      _G.test_raw_headers = ("X: v\r\n"):rep(n) .. "Cookie: sid=z==; SID=A\r\n"
+      handler:access(base_config({ include_raw = true }))
+      assert.equals(("ge11cn%02d0000_"):format(math.min(n, 99)) ..
+        ("X,"):rep(n):sub(1, -2) .. "_SID,sid_SID=A,sid=z==",
+        _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+    end
+  end)
+
+  it("includes Cookie-Policy and pads a short primary language on the right", function()
+    _G.test_raw_headers = "Cookie-Policy: test\r\nAccept-Language: en;q=0.8\r\n"
+    handler:access(base_config({ include_raw = true }))
+    assert.equals("ge11nn02en00_Cookie-Policy,Accept-Language__",
+      _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+  end)
+
   it("generates a fingerprint for regular string headers", function()
     _G.test_headers = {
       ["accept-language"] = "en-US,en;q=0.9",
@@ -294,7 +294,7 @@ describe(PLUGIN_NAME .. ": unit tests", function()
 
     handler:access(base_config({ include_raw = true, trim_xff_header_count = 1 }))
 
-    assert.matches("x-forwarded-for,user-agent", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
+    assert.matches("X-Forwarded-For,User-Agent", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
   end)
 
   it("uses raw request header order for JA4H_b", function()
@@ -306,7 +306,7 @@ describe(PLUGIN_NAME .. ": unit tests", function()
 
     handler:access(base_config({ include_raw = true }))
 
-    assert.matches("_x-test-a,x-test-b_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
+    assert.matches("_X-Test-A,X-Test-B_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
   end)
 
   it("shows pairs-based header iteration diverges from request order for larger header sets", function()
@@ -398,8 +398,8 @@ describe(PLUGIN_NAME .. ": unit tests", function()
     }))
 
     assert.matches("20000_", _G.test_service_headers["X-JA4H-Fingerprint"], 1, true)
-    assert.matches("_x-keep-me,user-agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
-    assert.not_matches("_x-ignore-me,x-keep-me,user-agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
+    assert.matches("_X-Keep-Me,User-Agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
+    assert.not_matches("_X-Ignore-Me,X-Keep-Me,User-Agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
   end)
 
   it("removes X-Forwarded-For from JA4H when trimming drops all hops", function()
@@ -415,8 +415,8 @@ describe(PLUGIN_NAME .. ": unit tests", function()
     }))
 
     assert.matches("10000_", _G.test_service_headers["X-JA4H-Fingerprint"], 1, true)
-    assert.matches("_user-agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
-    assert.not_matches("_x-forwarded-for,user-agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
+    assert.matches("_User-Agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
+    assert.not_matches("_X-Forwarded-For,User-Agent_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
   end)
 
   it("reuses fingerprint from kong.ctx.plugin on repeated access", function()
