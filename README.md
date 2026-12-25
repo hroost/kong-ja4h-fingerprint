@@ -88,9 +88,10 @@ That said, this repository is packaged as a Kong plugin, not as a standalone Ope
 
 ## Tests
 
-Run from the repository root with Docker, Pongo and HTTP/2-capable curl.
+Run from the repository root with Docker, a Pongo checkout supporting Kong 3.9.5 and HTTP/2-capable curl.
 
 ```bash
+export KONG_VERSION="$(cat spec/kong-version)"
 pongo lint
 pongo run
 bash spec/integration.sh
