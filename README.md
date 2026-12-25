@@ -2,6 +2,9 @@
 
 Kong plugin that computes a JA4H fingerprint from the incoming HTTP request and forwards it to the upstream service in a configurable header.
 
+> [!WARNING]
+> Both raw output options expose complete cookie values, including session tokens and HttpOnly cookies. `include_raw` sends them upstream. `response_debug_headers` sends them back to the client **even when `include_raw` is false**. Same-origin scripts can read the response header, and caches, traces and logs can retain it. Both options default to false. Use only in isolated debugging with synthetic credentials, disable caching and redact raw headers from logs.
+
 ## What It Produces
 
 The plugin generates a JA4H fingerprint in the form:
@@ -23,16 +26,31 @@ Fingerprint values change from 0.3.0. Counts use two digits, language uses the p
 - Repeated `Cookie:` headers are merged and then parsed together.
 - Repeated singleton-style headers such as `Accept-Language`, `Referer`, and the configured custom HTTP-version header use first-occurrence semantics in both the raw-header path and the fallback `get_headers()` path.
 - `ignore_headers` entries are normalized case-insensitively, and `_` / `-` differences are treated as equivalent.
-- If raw request headers are unavailable, the plugin falls back to `kong.request.get_headers()`. That fallback remains functional, but it cannot guarantee spec-accurate request-header ordering for `JA4H_b`.
+### Collection quality
+
+The upstream `<header_name>-Quality` header identifies how Kong obtained the fingerprint.
+Kong overwrites this field and clears client-provided fingerprint and raw fields when output is disabled or skipped.
+
+| Quality | Meaning |
+| --- | --- |
+| `ordered` | Raw HTTP/1.x header lines were available to Kong. |
+| `unavailable` | Strict mode skipped fingerprinting because ordering was unavailable, including native HTTP/2. |
+| `approximate` | Deterministic fallback sorted the PDK names and counted the repeated values it received. Original ordering and case cannot be recovered. |
+| `incomplete` | The PDK reported an error or truncation at the bounded 1,000-header fallback limit. No fingerprint was sent. |
+
+Requests continue upstream in all four cases. Keep approximate and ordered baselines separate.
+A reverse proxy may rewrite headers before Kong receives them. A version override cannot restore the original client header order.
+Use fingerprints as a classification signal alongside other controls. Cookie values may change between requests.
 
 ## Configuration
 
 Supported plugin config fields are defined in [schema.lua](kong/plugins/ja4h-fingerprint/schema.lua):
 
 - `header_name`: upstream header used to store the JA4H fingerprint
-- `http_version_custom_header`: optional header containing the effective HTTP version
+- `http_version_custom_header`: only configure behind a trusted proxy that overwrites this field and blocks direct client access. Accepts 1.0, 1.1, 2, 2.0, 3 or 3.0 with optional HTTP/ prefix. Invalid values use the detected version. The metadata field and all three output names are excluded from the count and hash
 - `ignore_headers`: headers excluded from the JA4H header-count and header-name hash
-- `trim_xff_header_count`: removes a number of `X-Forwarded-For` hops from the right side before fingerprinting
+- `trim_xff_header_count`: exclude all XFF fields if the configured count covers every nonempty hop. Otherwise retain all occurrences. IP values are never hashed or rewritten
+- `fallback_mode`: `strict` (default) or `deterministic` when ordering is unavailable
 - `include_raw`: also sends the raw JA4H components in `<header_name>-Raw`
 - `response_debug_headers`: echoes fingerprint headers back in the downstream response
 
