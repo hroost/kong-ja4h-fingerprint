@@ -1,7 +1,8 @@
 package = "kong-plugin-ja4h-fingerprint"
-version = "0.3.0-1"
+version = "0.4.0-1"
 source = {
-  url = "https://github.com/hroost/kong-ja4h-fingerprint",
+  url = "git+https://github.com/hroost/kong-ja4h-fingerprint.git",
+  tag = "v0.4.0",
 }
 description = {
   summary = "Kong plugin for generating JA4H HTTP client fingerprints",

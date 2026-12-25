@@ -80,12 +80,12 @@ The example uses the strict default and leaves both raw output options disabled.
 
 ## Running In Kong
 
-The repository contains a LuaRocks package file: [kong-plugin-ja4h-fingerprint-0.3.0-1.rockspec](kong-plugin-ja4h-fingerprint-0.3.0-1.rockspec).
+The repository contains a LuaRocks package file: [kong-plugin-ja4h-fingerprint-0.4.0-1.rockspec](kong-plugin-ja4h-fingerprint-0.4.0-1.rockspec).
 
 A typical local flow is:
 
 ```bash
-luarocks make kong-plugin-ja4h-fingerprint-0.3.0-1.rockspec
+luarocks make kong-plugin-ja4h-fingerprint-0.4.0-1.rockspec
 export KONG_PLUGINS=bundled,ja4h-fingerprint
 kong start
 ```
