@@ -1,8 +1,4 @@
--- JA4H Fingerprinting Plugin for Kong Gateway
--- Based on: https://github.com/FoxIO-LLC/ja4
-
-local resty_sha256 = require "resty.sha256"
-local str = require "resty.string"
+local fingerprint_for = require "kong.plugins.ja4h-fingerprint.fingerprint"
 local kong = kong
 local string = string
 local table = table
@@ -13,15 +9,6 @@ local plugin = {
   VERSION = "0.3.0",
 }
 
--- Pre-compile patterns
-local COOKIE_PATTERN = "[^;]+"
-local WHITESPACE_PATTERN = "^%s*"
-local COOKIE_PAIR_PATTERN = "([^=]+)=?(.*)"
-local NON_ALPHANUM_PATTERN = '%W'
-
--- Constants for performance
-local EMPTY_HASH = '000000000000'
-local DEFAULT_LANG = '0000'
 local HEADER_LINE_PATTERN = "([^\r\n]+)"
 local HEADER_NAME_PATTERN = "^([^:]+):%s*(.*)$"
 
@@ -77,11 +64,6 @@ local function merge_header_values(value, separator)
   end
 
   return table.concat(merged, separator)
-end
-
--- Check if string starts with specific prefix
-local function starts_with(value, start)
-  return type(value) == 'string' and type(start) == 'string' and string.sub(value, 1, #start) == start
 end
 
 -- Trim X-Forwarded-For header by removing specified number of IPs from the right side
@@ -192,11 +174,11 @@ local function collect_request_data_from_raw(conf, ignored_headers_lookup)
         request_data.http_version_custom_header = header_value
       end
 
-      if not starts_with(normalized_name, "cookie") and
+      if normalized_name ~= "cookie" and
          normalized_name ~= "referer" and
          not ignored_headers_lookup[normalized_name] then
         request_data.header_count = request_data.header_count + 1
-        table.insert(request_data.ordered_header_names, normalized_name)
+        table.insert(request_data.ordered_header_names, header_name)
       end
     end
   end
@@ -216,7 +198,7 @@ local function collect_request_data_from_raw(conf, ignored_headers_lookup)
     local removed = 0
     for i = 1, #request_data.ordered_header_names do
       local name = request_data.ordered_header_names[i]
-      if name == "x-forwarded-for" then
+      if normalize_header_name(name) == "x-forwarded-for" then
         removed = removed + 1
       else
         filtered_header_names[#filtered_header_names + 1] = name
@@ -261,7 +243,7 @@ local function collect_request_data_from_headers(conf, ignored_headers_lookup)
 
   for name, _ in pairs(headers) do
     local normalized_name = normalize_header_name(name)
-    if not starts_with(normalized_name, "cookie") and
+    if normalized_name ~= "cookie" and
        normalized_name ~= "referer" and
        not ignored_headers_lookup[normalized_name] then
       if normalized_name ~= "x-forwarded-for" or request_data.x_forwarded_for ~= nil then
@@ -319,111 +301,6 @@ local function http_version(request_data)
   end
 end
 
--- Get method code (first 2 characters, lowercase)
-local function method_code(request_data)
-  return string.sub(string.lower(request_data.method), 1, 2)
-end
-
--- Check if referer header is set
-local function referer_is_set(request_data)
-  return request_data.referer and 'r' or 'n'
-end
-
--- Check if cookie header is set
-local function cookie_is_set(request_data)
-  return request_data.cookie_header and 'c' or 'n'
-end
-
--- Get first 4 characters of accept-language header (alphanumeric only)
-local function accept_lang_beg(request_data)
-  local al = request_data.accept_language
-  if not is_header_string(al) then
-    return DEFAULT_LANG
-  end
-
-  al = string.lower(al:gsub(NON_ALPHANUM_PATTERN, ''))
-  local len = #al
-  if len < 4 then
-    return string.rep('0', 4 - len) .. al
-  end
-  return string.sub(al, 1, 4)
-end
-
--- Parse cookies and get both sorted names and name=value pairs (combined for efficiency)
-local function parse_cookies(cookie_header)
-  if not is_header_string(cookie_header) then
-    return '', ''
-  end
-
-  local cookie_names = {}
-  local cookie_pairs = {}
-
-  -- Single iteration through cookies
-  for cookie_pair in string.gmatch(cookie_header, COOKIE_PATTERN) do
-    local trimmed = cookie_pair:gsub(WHITESPACE_PATTERN, "")
-    local name, value = string.match(trimmed, COOKIE_PAIR_PATTERN)
-    if name then
-      local lower_name = string.lower(name)
-      table.insert(cookie_names, lower_name)
-      table.insert(cookie_pairs, lower_name .. '=' .. (value or ''))
-    end
-  end
-
-  table.sort(cookie_names)
-  table.sort(cookie_pairs)
-
-  return table.concat(cookie_names, ','), table.concat(cookie_pairs, ',')
-end
-
--- Calculate truncated SHA256 hash (reuse digest instance for better performance)
-local digest_instance = resty_sha256:new()
-local function truncated_sha256(value)
-  if #value == 0 then
-    return EMPTY_HASH
-  end
-
-  digest_instance:reset()
-  digest_instance:update(value)
-  local hash = digest_instance:final()
-  return string.sub(string.lower(str.to_hex(hash)), 1, 12)
-end
-
--- Main fingerprinting function
-local function generate_ja4h_fingerprint(conf)
-  -- Collect all request data once
-  local request_data = collect_request_data(conf)
-
-  -- Get basic components
-  local p1 = method_code(request_data)
-  local p2 = http_version(request_data)
-  local p3 = cookie_is_set(request_data)
-  local p4 = referer_is_set(request_data)
-  local p6 = accept_lang_beg(request_data)
-
-  -- Cap header count at 99 per requirement (clients with >=99 headers are treated as 99)
-  local capped_header_count = request_data.header_count > 99 and 99 or request_data.header_count
-  local p5 = tostring(capped_header_count)
-
-  -- Combined cookie processing
-  local p8_pretty, p9_pretty = parse_cookies(request_data.cookie_header)
-
-  -- Generate hashes
-  local p7_pretty = table.concat(request_data.ordered_header_names, ',')
-  local p7 = truncated_sha256(p7_pretty)
-  local p8 = truncated_sha256(p8_pretty)
-  local p9 = truncated_sha256(p9_pretty)
-
-  local fingerprint_raw_parts = {
-    p1, '_', p2, '_', p3, '_', p4, '_', p5, '_', p6, '_',
-    p7_pretty, '_', p8_pretty, '_', p9_pretty
-  }
-  local fingerprint_parts = {
-    p1, p2, p3, p4, p5, p6, '_', p7, '_', p8, '_', p9
-  }
-
-  return table.concat(fingerprint_parts), table.concat(fingerprint_raw_parts)
-end
-
 -- Plugin access phase
 function plugin:access(conf)
   -- Check if fingerprint is already calculated by this plugin in current request
@@ -438,7 +315,9 @@ function plugin:access(conf)
   end
 
   -- Calculate fingerprint for first time
-  local fingerprint, fingerprint_raw = generate_ja4h_fingerprint(conf)
+  local data = collect_request_data(conf)
+  local fingerprint, fingerprint_raw = fingerprint_for(data, http_version(data),
+    conf.include_raw or conf.response_debug_headers)
 
   -- Always store in context for reuse by other plugins/modules
   kong.ctx.plugin.ja4h_fingerprint = fingerprint
