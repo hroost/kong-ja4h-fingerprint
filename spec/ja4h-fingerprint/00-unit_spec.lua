@@ -16,7 +16,7 @@ _G.kong = {
       return _G.test_method
     end,
     get_headers = function()
-      return _G.test_headers
+      return _G.test_headers, _G.test_error
     end,
     get_http_version = function()
       return _G.test_http_version
@@ -24,6 +24,7 @@ _G.kong = {
   },
   service = {
     request = {
+      clear_header = function(name) _G.test_service_headers[name] = nil end,
       set_header = function(name, value)
         _G.test_service_headers[name] = value
       end,
@@ -53,6 +54,7 @@ end
 local function reset_state()
   _G.test_service_headers = {}
   _G.test_response_headers = {}
+  _G.test_error = nil
   _G.test_headers = {}
   _G.test_method = "GET"
   _G.test_http_version = 1.1
@@ -217,6 +219,42 @@ describe(PLUGIN_NAME .. ": unit tests", function()
       _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
   end)
 
+  it("clears untrusted output when ordered headers are unavailable", function()
+    _G.test_http_version = 2
+    _G.test_service_headers["X-JA4H-Fingerprint"] = "client"
+    _G.test_service_headers["X-JA4H-Fingerprint-Raw"] = "client"
+    handler:access(base_config())
+    assert.same({ ["X-JA4H-Fingerprint-Quality"] = "unavailable" }, _G.test_service_headers)
+  end)
+
+  it("marks sorted fallback and counts duplicate fields", function()
+    _G.test_headers = { z = "1", a = { "2", "3" }, cookie = { "A=1", "b=2" } }
+    handler:access(base_config({ fallback_mode = "deterministic", include_raw = true }))
+    assert.equals("approximate", _G.test_service_headers["X-JA4H-Fingerprint-Quality"])
+    assert.equals("ge11cn030000_a,a,z_A,b_A=1,b=2", _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+  end)
+
+  it("skips truncated fallback data", function()
+    _G.test_error = "truncated"
+    handler:access(base_config({ fallback_mode = "deterministic" }))
+    assert.same({ ["X-JA4H-Fingerprint-Quality"] = "incomplete" }, _G.test_service_headers)
+  end)
+
+  it("rejects partial protocol matches and excludes proxy metadata", function()
+    _G.test_raw_headers = "X-Version: HTTP/20\r\nHost: test\r\n"
+    handler:access(base_config({ http_version_custom_header = "X-Version", include_raw = true }))
+    assert.equals("ge11nn010000_Host__", _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+  end)
+
+  it("discards supplied raw metadata and avoids retaining raw values by default", function()
+    _G.test_raw_headers = "Cookie: SID=Demo\r\nX-JA4H-Fingerprint-Raw: client\r\n"
+    _G.test_service_headers["X-JA4H-Fingerprint-Raw"] = "client"
+    handler:access(base_config())
+    assert.is_nil(_G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+    assert.is_nil(_G.kong.ctx.plugin.ja4h_fingerprint_raw)
+    assert.matches("^ge11cn000000_", _G.test_service_headers["X-JA4H-Fingerprint"])
+  end)
+
   it("generates a fingerprint for regular string headers", function()
     _G.test_headers = {
       ["accept-language"] = "en-US,en;q=0.9",
@@ -376,7 +414,7 @@ describe(PLUGIN_NAME .. ": unit tests", function()
       error("raw_header unavailable")
     end
 
-    handler:access(base_config({ include_raw = true }))
+    handler:access(base_config({ include_raw = true, fallback_mode = "deterministic" }))
 
     _G.ngx.req.raw_header = original_raw_header
 
