@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from the repository root with Docker and HTTP/2-capable curl.
 set -euo pipefail
+KONG_VERSION=${KONG_VERSION:-$(cat spec/kong-version)}
 tmp=$(mktemp -d)
 container=ja4h-test-$$
 cleanup() {
@@ -54,7 +55,7 @@ docker run -d --name "$container" -p 127.0.0.1::8443 -v "$tmp:/review:ro" \
   -v "$PWD/kong/plugins/ja4h-fingerprint:/usr/local/share/lua/5.1/kong/plugins/ja4h-fingerprint:ro" \
   -e KONG_DATABASE=off -e KONG_PLUGINS=bundled,ja4h-fingerprint \
   -e KONG_DECLARATIVE_CONFIG=/review/kong.yml -e KONG_NGINX_HTTP_INCLUDE=/review/echo.conf \
-  -e KONG_NGINX_WORKER_PROCESSES=1 "${KONG_IMAGE:-kong:3.9.1-ubuntu}" >/dev/null
+  -e KONG_NGINX_WORKER_PROCESSES=1 "${KONG_IMAGE:-kong:${KONG_VERSION}-ubuntu}" >/dev/null
 url=https://$(docker port "$container" 8443/tcp)
 for _ in {1..30}; do
   if curl -ksf "$url/standard" >/dev/null; then break; fi

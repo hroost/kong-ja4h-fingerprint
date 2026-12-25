@@ -1,6 +1,8 @@
 # Verification
 
-From the repository root run `pongo lint` and `pongo run` with Docker running.
+From the repository root, run `export KONG_VERSION="$(cat spec/kong-version)"`
+before `pongo lint` and `pongo run` with Docker running. Use a Pongo checkout
+that lists 3.9.5 in `assets/kong_CE_versions.ver`. Pongo 2.26.0 rejects this version.
 The unit suite mocks the request APIs and uses real OpenResty hashing. Its known-answer
 fixture hashes the exact strings `Host,User-Agent,Accept-Language`, `SID`, and `SID=Demo`
 without trailing newlines, retaining the first 12 lowercase SHA256 hex digits.
@@ -9,6 +11,6 @@ Run `bash spec/integration.sh` separately with Docker and a curl build supportin
 It binds a random loopback port and uses synthetic cookies. It checks ordered and
 approximate fingerprints, strict skipping, response debugging, reserved upstream
 headers, proxy overrides, XFF handling and rejection of invalid configurations.
-Set `KONG_IMAGE` to test another Kong image with the same Lua installation path.
-The default is `kong:3.9.1-ubuntu`. The script removes its container and temporary files.
+The script uses the same [version pin](kong-version) to select `kong:3.9.5-ubuntu`.
+Set `KONG_VERSION` to override both suites or `KONG_IMAGE` to override the Docker image. The script removes its container and temporary files.
 Run `pongo down` to clean up Pongo.
