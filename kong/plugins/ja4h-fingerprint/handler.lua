@@ -1,6 +1,6 @@
 local encode = require "kong.plugins.ja4h-fingerprint.fingerprint"
 local kong, ngx = _G.kong, _G.ngx
-local plugin = { PRIORITY = 1000, VERSION = "0.3.0" }
+local plugin = { PRIORITY = 1000, VERSION = "0.4.0" }
 
 local function normalize(name)
   return (name:lower():gsub("_", "-"))
