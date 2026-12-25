@@ -81,106 +81,6 @@ local function base_config(overrides)
   return config
 end
 
-local function clone_array(values)
-  local copy = {}
-  for i = 1, #values do
-    copy[i] = values[i]
-  end
-  return copy
-end
-
-local function build_headers_from_order(order)
-  local headers = {}
-  for i = 1, #order do
-    headers[order[i]] = "value-" .. tostring(i)
-  end
-  return headers
-end
-
-local function collect_pairs_order(headers)
-  local names = {}
-  for name, _ in pairs(headers) do
-    names[#names + 1] = name
-  end
-  return names
-end
-
-local function join_names(names)
-  return table.concat(names, ",")
-end
-
-local function build_raw_headers(order)
-  local lines = {}
-  for i = 1, #order do
-    lines[i] = order[i] .. ": value-" .. tostring(i)
-  end
-  return table.concat(lines, "\r\n") .. "\r\n"
-end
-
-local function next_permutation(values)
-  local i = #values - 1
-  while i > 0 and values[i] >= values[i + 1] do
-    i = i - 1
-  end
-
-  if i == 0 then
-    return false
-  end
-
-  local j = #values
-  while values[j] <= values[i] do
-    j = j - 1
-  end
-
-  values[i], values[j] = values[j], values[i]
-
-  local left = i + 1
-  local right = #values
-  while left < right do
-    values[left], values[right] = values[right], values[left]
-    left = left + 1
-    right = right - 1
-  end
-
-  return true
-end
-
-local function find_pairs_order_mismatch()
-  local order = {
-    "x-h01",
-    "x-h02",
-    "x-h03",
-    "x-h04",
-    "x-h05",
-    "x-h06",
-    "x-h07",
-    "x-h08",
-    "x-h09",
-    "x-h10",
-  }
-
-  for _ = 1, 200 do
-    local headers = build_headers_from_order(order)
-    local pairs_order = collect_pairs_order(headers)
-
-    if join_names(order) ~= join_names(pairs_order) then
-      return {
-        request_order = clone_array(order),
-        pairs_order = pairs_order,
-        headers = headers,
-      }
-    end
-
-    if not next_permutation(order) then
-      break
-    end
-  end
-
-  return nil
-end
-
-local PAIRS_ORDER_MISMATCH = find_pairs_order_mismatch()
-
 describe(PLUGIN_NAME .. ": unit tests", function()
   local handler
 
@@ -193,7 +93,8 @@ describe(PLUGIN_NAME .. ": unit tests", function()
   end)
 
   it("matches the complete mixed-case HTTP/1.1 fixture", function()
-    _G.test_raw_headers = "Host: example.com\r\nUser-Agent: Test\r\nAccept-Language: da,en;q=0.8\r\nCookie: SID=Demo\r\n"
+    _G.test_raw_headers = "Host: example.com\r\nUser-Agent: Test\r\n" ..
+      "Accept-Language: da,en;q=0.8\r\nCookie: SID=Demo\r\n"
     handler:access(base_config({ include_raw = true }))
     assert.equals("ge11cn03da00_ea59799162d6_1ff3d5d384d8_d1896c81fadb",
       _G.test_service_headers["X-JA4H-Fingerprint"])
@@ -255,6 +156,19 @@ describe(PLUGIN_NAME .. ": unit tests", function()
     assert.matches("^ge11cn000000_", _G.test_service_headers["X-JA4H-Fingerprint"])
   end)
 
+  it("keeps repeated names in their original positions", function()
+    _G.test_raw_headers = "Z: one\r\nA: two\r\nZ: three\r\n"
+    handler:access(base_config({ include_raw = true }))
+    assert.equals("ge11nn030000_Z,A,Z__", _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
+  end)
+
+  it("handles empty cookie and referer fields", function()
+    _G.test_raw_headers = "Cookie:\r\nReferer:\r\n"
+    handler:access(base_config())
+    assert.equals("ge11nn000000_000000000000_000000000000_000000000000",
+      _G.test_service_headers["X-JA4H-Fingerprint"])
+  end)
+
   it("generates a fingerprint for regular string headers", function()
     _G.test_headers = {
       ["accept-language"] = "en-US,en;q=0.9",
@@ -262,7 +176,8 @@ describe(PLUGIN_NAME .. ": unit tests", function()
       ["referer"] = "https://example.test",
       ["user-agent"] = "curl/8.0",
     }
-    _G.test_raw_headers = "Accept-Language: en-US,en;q=0.9\r\nCookie: foo=bar; baz=qux\r\nReferer: https://example.test\r\nUser-Agent: curl/8.0\r\n"
+    _G.test_raw_headers = "Accept-Language: en-US,en;q=0.9\r\nCookie: foo=bar; baz=qux\r\n" ..
+      "Referer: https://example.test\r\nUser-Agent: curl/8.0\r\n"
 
     handler:access(base_config())
 
@@ -311,16 +226,16 @@ describe(PLUGIN_NAME .. ": unit tests", function()
     assert.matches("^ge20", _G.test_service_headers["X-JA4H-Fingerprint"])
   end)
 
-  it("ignores multi-value X-Forwarded-For headers when trimming is enabled", function()
+  it("keeps both XFF lines when one hop remains", function()
     _G.test_headers = {
       ["x-forwarded-for"] = { "1.1.1.1", "2.2.2.2" },
       ["user-agent"] = "curl/8.0",
     }
     _G.test_raw_headers = "X-Forwarded-For: 1.1.1.1\r\nX-Forwarded-For: 2.2.2.2\r\nUser-Agent: curl/8.0\r\n"
 
-    handler:access(base_config({ trim_xff_header_count = 1 }))
-
-    assert.is_string(_G.test_service_headers["X-JA4H-Fingerprint"])
+    handler:access(base_config({ trim_xff_header_count = 1, include_raw = true }))
+    assert.equals("ge11nn030000_X-Forwarded-For,X-Forwarded-For,User-Agent__",
+      _G.test_service_headers["X-JA4H-Fingerprint-Raw"])
   end)
 
   it("trims single-string X-Forwarded-For headers when configured", function()
@@ -345,45 +260,6 @@ describe(PLUGIN_NAME .. ": unit tests", function()
     handler:access(base_config({ include_raw = true }))
 
     assert.matches("_X-Test-A,X-Test-B_", _G.test_service_headers["X-JA4H-Fingerprint-Raw"], 1, true)
-  end)
-
-  it("shows pairs-based header iteration diverges from request order for larger header sets", function()
-    local mismatch = PAIRS_ORDER_MISMATCH
-    if not mismatch then
-      pending("No pairs order mismatch found in this Lua runtime")
-    end
-    local request_order_string = join_names(mismatch.request_order)
-    local pairs_order_string = join_names(mismatch.pairs_order)
-
-    assert.not_equals(request_order_string, pairs_order_string)
-    assert.equals(10, #mismatch.request_order)
-    assert.equals(10, #mismatch.pairs_order)
-    assert.equals(request_order_string, join_names(mismatch.request_order))
-    assert.equals(pairs_order_string, join_names(mismatch.pairs_order))
-  end)
-
-  it("uses raw request order instead of pairs order for JA4H_b with 10 headers", function()
-    local mismatch = PAIRS_ORDER_MISMATCH
-    if not mismatch then
-      pending("No pairs order mismatch found in this Lua runtime")
-    end
-    _G.test_headers = mismatch.headers
-    _G.test_raw_headers = build_raw_headers(mismatch.request_order)
-
-    handler:access(base_config({ include_raw = true }))
-
-    assert.matches(
-      "_" .. join_names(mismatch.request_order) .. "_",
-      _G.test_service_headers["X-JA4H-Fingerprint-Raw"],
-      1,
-      true
-    )
-    assert.not_matches(
-      "_" .. join_names(mismatch.pairs_order) .. "_",
-      _G.test_service_headers["X-JA4H-Fingerprint-Raw"],
-      1,
-      true
-    )
   end)
 
   it("adds downstream response debug headers when enabled", function()
