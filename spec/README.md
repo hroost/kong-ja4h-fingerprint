@@ -14,3 +14,9 @@ headers, proxy overrides, XFF handling and rejection of invalid configurations.
 The script uses the same [version pin](kong-version) to select `kong:3.9.5-ubuntu`.
 Set `KONG_VERSION` to override both suites or `KONG_IMAGE` to override the Docker image. The script removes its container and temporary files.
 Run `pongo down` to clean up Pongo.
+
+The GLB cases load the final `config:` block from the [Helm example](../examples/gcp-glb-kongplugin.yaml)
+into a DB-less route. Keep that block last and free of Helm expressions. Synthetic
+HTTP/1.1 backend requests cover all ignored metadata, the four client protocol values,
+custom output names and XFF with and without a pre-existing hop. These checks exercise
+Kong locally and do not provision a Google load balancer or Kubernetes cluster.
