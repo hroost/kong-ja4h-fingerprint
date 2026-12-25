@@ -1,5 +1,5 @@
 local encode = require "kong.plugins.ja4h-fingerprint.fingerprint"
-local kong, ngx = kong, ngx
+local kong, ngx = _G.kong, _G.ngx
 local plugin = { PRIORITY = 1000, VERSION = "0.3.0" }
 
 local function normalize(name)
@@ -123,7 +123,7 @@ local function collect(conf)
   return data, quality, code or detected[version] or "10"
 end
 
-function plugin:access(conf)
+function plugin.access(_, conf)
   local ctx = kong.ctx.plugin
   if not ctx.quality then
     local data, quality, version = collect(conf)

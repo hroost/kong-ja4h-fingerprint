@@ -88,31 +88,18 @@ That said, this repository is packaged as a Kong plugin, not as a standalone Ope
 
 ## Tests
 
-Tests live in [spec/ja4h-fingerprint/00-unit_spec.lua](spec/ja4h-fingerprint/00-unit_spec.lua).
-
-The repo includes minimal Pongo and Busted scaffolding:
-- [.pongo/pongorc](.pongo/pongorc)
-- [.busted](.busted)
-
-The test suite is intended to be run with Pongo in DB-less mode. Typical flow:
+Run from the repository root with Docker, Pongo and HTTP/2-capable curl.
 
 ```bash
+pongo lint
 pongo run
+bash spec/integration.sh
+pongo down
 ```
 
-If your environment already has `busted` available, you can also run the unit file directly:
-
-```bash
-busted spec/ja4h-fingerprint/00-unit_spec.lua
-```
-
-The tests cover:
-- basic fingerprint generation
-- repeated-header hardening
-- ordered `JA4H_b` construction from raw request headers
-- proof that plain Lua table iteration is not suitable for preserving request header order
-
-The `pairs()`-divergence proof is opportunistic: it demonstrates the ordering problem when the current Lua runtime exposes a mismatch for the explored header set, while the core ordered-header tests do not depend on that mismatch existing.
+[Unit tests](spec/ja4h-fingerprint/00-unit_spec.lua) use OpenResty's SHA256 implementation inside Pongo.
+[Integration checks](spec/integration.sh) run a disposable DB-less Kong with a loopback echo upstream.
+See the [test guide](spec/README.md) for coverage and version selection.
 
 ## License
 
