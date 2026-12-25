@@ -1,0 +1,25 @@
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: ja4h-fingerprint
+  namespace: {{ .Values.project }}
+  annotations:
+    kubernetes.io/ingress.class: kong
+plugin: ja4h-fingerprint
+config:
+  header_name: "X-Client-JA4H-FP"
+  http_version_custom_header: "X-Client-Protocol"
+  ignore_headers:
+    - X-Real-IP
+    - X-Client-Country-Code
+    - X-Client-City
+    - X-Client-Port
+    - X-Client-RTT
+    - X-Client-Protocol
+    - X-Client-TLS-Version
+    - X-Client-TLS-JA3-FP
+    - X-Client-TLS-JA4-FP
+    - X-Cloud-Trace-Context
+    - X-Forwarded-Proto
+    - Via
+  trim_xff_header_count: 2

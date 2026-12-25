@@ -54,6 +54,30 @@ Supported plugin config fields are defined in [schema.lua](kong/plugins/ja4h-fin
 - `include_raw`: also sends the raw JA4H components in `<header_name>-Raw`
 - `response_debug_headers`: echoes fingerprint headers back in the downstream response
 
+## Google Cloud global external Application Load Balancer
+
+The [KongPlugin Helm template](examples/gcp-glb-kongplugin.yaml) assumes an HTTP/1.1
+backend connection from the load balancer to Kong. Set `project` to the Kubernetes
+namespace and attach the plugin to the Ingress or Service in that namespace with
+`konghq.com/plugins: ja4h-fingerprint`. Adjust the ingress class if needed.
+
+Configure the [backend service custom request header](https://cloud.google.com/load-balancing/docs/https/custom-headers)
+`X-Client-Protocol:{client_protocol}`. Have the load balancer overwrite client-provided
+metadata and restrict direct access to Kong. The plugin reads this field before
+excluding it from the count and hash. An HTTP/3 client can therefore produce
+`ge30` for a GET even though Kong receives HTTP/1.1.
+
+The example excludes infrastructure metadata from the fingerprint. Review the list
+against the headers your proxy adds. Google [appends two addresses to X-Forwarded-For](https://cloud.google.com/load-balancing/docs/https#x-forwarded-for_header).
+With the standard two-hop suffix, Kong omits the field from the fingerprint when
+only those addresses are present. If an earlier hop remains, Kong counts the field.
+This setting leaves the forwarded addresses untouched.
+
+Read `X-Client-JA4H-FP` and `X-Client-JA4H-FP-Quality` upstream. An `ordered` result
+describes the headers Kong received. The load balancer can change casing, combine
+fields or remove headers, so compare fingerprints collected through the same path.
+The example uses the strict default and leaves both raw output options disabled.
+
 ## Running In Kong
 
 The repository contains a LuaRocks package file: [kong-plugin-ja4h-fingerprint-0.3.0-1.rockspec](kong-plugin-ja4h-fingerprint-0.3.0-1.rockspec).
